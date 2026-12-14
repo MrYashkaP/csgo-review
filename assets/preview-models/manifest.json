@@ -1,0 +1,16 @@
+{
+  "format": "FLM1 indexed mesh v1",
+  "source": "Local installed CS:GO pak01 archives",
+  "models": {
+    "ctm_sas": {
+      "sha256": "84b529bedf2fd06f19729c7fc1ce1e195bd0e2456f26e237a026289e80233a66",
+      "source_model": "models/player/custom_player/legacy/ctm_sas.mdl"
+    },
+    "tm_phoenix": {
+      "sha256": "a1e5233a08c9db9db79735a04bc43ca0e89264e5493a495f5466b5c6d0ae9048",
+      "source_model": "models/player/custom_player/legacy/tm_phoenix.mdl"
+    }
+  },
+  "reference": "https://github.com/ValveSoftware/source-sdk-2013/blob/master/src/public/studio.h",
+  "limitations": "Static character meshes, approximate preview shading, no original textures or animation sequences. Local/team use SAS and enemy uses Phoenix; no live-player data."
+}

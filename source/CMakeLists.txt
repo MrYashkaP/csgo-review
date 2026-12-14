@@ -1,0 +1,163 @@
+cmake_minimum_required(VERSION 3.21)
+project(skeet_reconstructed LANGUAGES C CXX)
+enable_testing()
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+
+if(NOT WIN32)
+  message(FATAL_ERROR "The native client requires a Windows x86 toolchain.")
+endif()
+if(NOT CMAKE_SIZEOF_VOID_P EQUAL 4)
+  message(FATAL_ERROR "The native client requires 32-bit pointers. Use the native-core-x86 preset in a separate build directory.")
+endif()
+add_library(skeet_core STATIC)
+include(cmake/client-sources.cmake)
+set_source_files_properties(third_party/miniz/miniz.c PROPERTIES
+  COMPILE_DEFINITIONS "MINIZ_NO_STDIO;MINIZ_NO_ARCHIVE_APIS;MINIZ_NO_ZLIB_COMPATIBLE_NAMES")
+
+target_include_directories(skeet_core PUBLIC include)
+target_compile_features(skeet_core PUBLIC cxx_std_20)
+include(cmake/luajit-x86.cmake)
+target_link_libraries(skeet_core PUBLIC user32 gdi32 ntdll)
+if(MSVC)
+  target_compile_options(skeet_core PRIVATE /W4 /WX /fp:precise)
+else()
+  target_compile_options(skeet_core PRIVATE -Wall -Wextra -Werror -ffp-contract=off)
+  set_source_files_properties(third_party/miniz/miniz.c PROPERTIES COMPILE_OPTIONS -Wno-unused-function)
+  if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+    target_compile_options(skeet_core PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:-fms-extensions>")
+  endif()
+endif()
+# The DLL owns the recovered application and uses the ordinary Windows loader
+# lifecycle. It never maps the captured client or executes retained VM code.
+add_library(skeet_client SHARED src/client/source_dll.cpp)
+target_link_libraries(skeet_client PRIVATE skeet_core)
+target_compile_definitions(skeet_client PRIVATE SKEET_SOURCE_DLL_BUILD)
+set_target_properties(skeet_client PROPERTIES
+  PREFIX ""
+  OUTPUT_NAME "skeet_client"
+  RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/bin"
+  LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/bin")
+if(MSVC)
+  target_compile_options(skeet_client PRIVATE /W4 /WX /fp:precise)
+else()
+  target_compile_options(skeet_client PRIVATE -Wall -Wextra -Werror -ffp-contract=off -fms-extensions)
+  target_link_options(skeet_client PRIVATE -static -Wl,--exclude-all-symbols
+    -Wl,--no-insert-timestamp -Wl,--dynamicbase -Wl,--nxcompat)
+endif()
+if(MINGW AND CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+  # Force every archive member into the link so missing definitions cannot
+  # hide behind static archive extraction. This is an internal link check;
+  # it has no client bootstrap or exported interface and is never deployed.
+  set(_skeet_linkcheck "${CMAKE_CURRENT_BINARY_DIR}/skeet_core.linkcheck.dll")
+  add_custom_command(OUTPUT "${_skeet_linkcheck}"
+    COMMAND "${CMAKE_CXX_COMPILER}" -static -shared
+      -Wl,--whole-archive "$<TARGET_FILE:skeet_core>" -Wl,--no-whole-archive
+      "${_skeet_luajit_archive}"
+      -Wl,--exclude-all-symbols -Wl,--no-insert-timestamp
+      -luser32 -lgdi32 -lntdll -o "${_skeet_linkcheck}"
+    DEPENDS skeet_core "${_skeet_luajit_archive}"
+    COMMENT "Checking all recovered x86 source definitions at link time"
+    VERBATIM)
+  add_custom_target(skeet_core_linkcheck DEPENDS "${_skeet_linkcheck}")
+  add_dependencies(skeet_client skeet_core_linkcheck)
+endif()
+
+add_executable(skeet_resolver_evidence_tests tests/resolver_evidence_tests.cpp)
+target_link_libraries(skeet_resolver_evidence_tests PRIVATE skeet_core)
+if(MINGW)
+  target_link_options(skeet_resolver_evidence_tests PRIVATE -static)
+endif()
+add_test(NAME ResolverEvidence COMMAND skeet_resolver_evidence_tests)
+add_executable(skeet_pose_consensus_tests tests/pose_consensus_tests.cpp)
+target_link_libraries(skeet_pose_consensus_tests PRIVATE skeet_core)
+if(MINGW)
+  target_link_options(skeet_pose_consensus_tests PRIVATE -static)
+endif()
+add_test(NAME PoseConsensus COMMAND skeet_pose_consensus_tests)
+add_executable(skeet_live_config_registration_tests tests/live_config_registration_tests.cpp)
+target_link_libraries(skeet_live_config_registration_tests PRIVATE skeet_core)
+if(MINGW)
+  target_link_options(skeet_live_config_registration_tests PRIVATE -static)
+endif()
+add_test(NAME LiveConfigRegistration COMMAND skeet_live_config_registration_tests)
+add_executable(skeet_expanded_resolver_tests tests/expanded_resolver_tests.cpp)
+target_link_libraries(skeet_expanded_resolver_tests PRIVATE skeet_core)
+if(MINGW)
+  target_link_options(skeet_expanded_resolver_tests PRIVATE -static)
+endif()
+add_test(NAME ExpandedResolver COMMAND skeet_expanded_resolver_tests)
+add_executable(skeet_animation_replay_tests tests/animation_replay_tests.cpp)
+target_link_libraries(skeet_animation_replay_tests PRIVATE skeet_core)
+if(MINGW)
+  target_link_options(skeet_animation_replay_tests PRIVATE -static)
+endif()
+add_test(NAME AnimationReplay COMMAND skeet_animation_replay_tests)
+add_executable(skeet_motion_policy_tests tests/motion_policy_tests.cpp)
+target_link_libraries(skeet_motion_policy_tests PRIVATE skeet_core)
+if(MINGW)
+  target_link_options(skeet_motion_policy_tests PRIVATE -static)
+endif()
+add_test(NAME MotionPolicy COMMAND skeet_motion_policy_tests)
+add_executable(skeet_detection_policy_tests tests/detection_policy_tests.cpp)
+target_link_libraries(skeet_detection_policy_tests PRIVATE skeet_core)
+if(MINGW)
+  target_link_options(skeet_detection_policy_tests PRIVATE -static)
+endif()
+add_test(NAME DetectionPolicy COMMAND skeet_detection_policy_tests)
+
+add_executable(skeet_fake_chams_tests tests/fake_chams_tests.cpp)
+target_link_libraries(skeet_fake_chams_tests PRIVATE skeet_core)
+if(MINGW)
+  target_link_options(skeet_fake_chams_tests PRIVATE -static)
+endif()
+add_test(NAME FakeChams COMMAND skeet_fake_chams_tests)
+
+add_executable(skeet_lua_workspace_tests tests/lua_workspace_tests.cpp)
+target_link_libraries(skeet_lua_workspace_tests PRIVATE skeet_core "${_skeet_luajit_archive}")
+if(MINGW)
+  target_link_options(skeet_lua_workspace_tests PRIVATE -static)
+endif()
+add_test(NAME LuaWorkspace COMMAND skeet_lua_workspace_tests)
+
+add_executable(skeet_donor_port_tests tests/donor_port_tests.cpp)
+target_link_libraries(skeet_donor_port_tests PRIVATE skeet_core)
+if(MINGW)
+  target_link_options(skeet_donor_port_tests PRIVATE -static)
+endif()
+add_test(NAME DonorPort COMMAND skeet_donor_port_tests)
+
+# Independently authored resolver core has no game/runtime dependencies.
+add_executable(skeet_resolver_v2_tests tests/resolver_v2_tests.cpp)
+target_include_directories(skeet_resolver_v2_tests PRIVATE include)
+target_compile_features(skeet_resolver_v2_tests PRIVATE cxx_std_20)
+if(MINGW)
+  target_link_options(skeet_resolver_v2_tests PRIVATE -static)
+endif()
+add_test(NAME ResolverV2 COMMAND skeet_resolver_v2_tests)
+
+set_target_properties(skeet_client PROPERTIES OUTPUT_NAME "skeet_client_v41")
+
+add_executable(skeet_resolver_v41_tests tests/resolver_v41_tests.cpp)
+target_include_directories(skeet_resolver_v41_tests PRIVATE include)
+target_compile_features(skeet_resolver_v41_tests PRIVATE cxx_std_20)
+if(MINGW)
+  target_link_options(skeet_resolver_v41_tests PRIVATE -static)
+endif()
+add_test(NAME ResolverV41 COMMAND skeet_resolver_v41_tests)
+
+add_executable(skeet_burst_continuation_tests tests/burst_continuation_tests.cpp)
+target_include_directories(skeet_burst_continuation_tests PRIVATE include)
+target_compile_features(skeet_burst_continuation_tests PRIVATE cxx_std_20)
+if(MINGW)
+  target_link_options(skeet_burst_continuation_tests PRIVATE -static)
+endif()
+add_test(NAME BurstContinuation COMMAND skeet_burst_continuation_tests)
+target_link_libraries(skeet_burst_continuation_tests PRIVATE skeet_core)
+
+add_executable(skeet_resolver_dt_improvements_tests tests/resolver_dt_improvements_tests.cpp)
+target_include_directories(skeet_resolver_dt_improvements_tests PRIVATE include)
+target_compile_features(skeet_resolver_dt_improvements_tests PRIVATE cxx_std_20)
+if(MINGW)
+ target_link_options(skeet_resolver_dt_improvements_tests PRIVATE -static)
+endif()
+add_test(NAME ResolverDTImprovements COMMAND skeet_resolver_dt_improvements_tests)
